@@ -443,9 +443,8 @@ const dataTableObserveStickyHeader = dt => {
         const bounds = header.getBoundingClientRect()
         const style = getComputedStyle(header)
         const top = parseFloat(style.scrollMarginTop) || 0
-        const appliedTranslation = scrollTimeline && style.transform !== 'none'
-            ? new DOMMatrixReadOnly(style.transform).m42
-            : translation
+        // The scroll timeline moves the cells, so the header group stays in its layout position.
+        const appliedTranslation = scrollTimeline ? 0 : translation
         const naturalTop = bounds.top - appliedTranslation
         const naturalBottom = bounds.bottom - appliedTranslation
         // The row grid ends before a bottom caption. A header-only table has no room to move.

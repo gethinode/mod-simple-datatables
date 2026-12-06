@@ -60,12 +60,13 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
           const container = table.closest('.datatable-container');
           const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           const scrollToTable = target => scrollTo({ top: scrollY + rect(target).top + 120, behavior: 'instant' });
-          const heading = () => table.tHead.rows[0].cells[0];
+          const firstHeading = target => target.tHead.rows[0].cells[0];
+          const heading = () => firstHeading(table);
           const lastRow = () => table.rows[table.rows.length - 1];
           try {
             scrollToTable(table);
             await frame();
-            result.pinned = rect(table.tHead).top - rect(bar).bottom;
+            result.pinned = rect(heading()).top - rect(bar).bottom;
             result.heads = table.querySelectorAll('thead').length;
             const initialLeft = rect(heading()).left;
             container.scrollLeft = 120;
@@ -79,45 +80,45 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
             heading().querySelector('.datatable-sorter').click();
             await frame();
             result.sorted = table.tBodies[0].rows[0].cells[0].textContent;
-            result.afterSort = rect(table.tHead).top - rect(bar).bottom;
+            result.afterSort = rect(heading()).top - rect(bar).bottom;
 
             const pane = document.querySelector('#pane');
             document.querySelector('#preceding').style.height = '70px';
             await frame();
-            result.afterLayoutShift = rect(table.tHead).top - rect(bar).bottom;
+            result.afterLayoutShift = rect(heading()).top - rect(bar).bottom;
 
             pane.style.setProperty('--datatable-sticky-offset', 'calc(var(--navbar-offset) + 2rem + 12px)');
             await frame();
-            result.afterOffsetChange = rect(table.tHead).top - rect(bar).bottom;
+            result.afterOffsetChange = rect(heading()).top - rect(bar).bottom;
             pane.style.removeProperty('--datatable-sticky-offset');
 
             pane.hidden = true;
             await frame();
             pane.hidden = false;
             await frame();
-            result.afterShow = rect(table.tHead).top - rect(bar).bottom;
+            result.afterShow = rect(heading()).top - rect(bar).bottom;
 
             document.documentElement.style.fontSize = '20px';
             dispatchEvent(new Event('resize'));
             await frame();
-            result.afterResize = rect(table.tHead).top - rect(bar).bottom;
+            result.afterResize = rect(heading()).top - rect(bar).bottom;
 
-            scrollTo({ top: scrollY + rect(lastRow()).bottom - rect(bar).bottom - rect(table.tHead).height / 2, behavior: 'instant' });
+            scrollTo({ top: scrollY + rect(lastRow()).bottom - rect(bar).bottom - rect(heading()).height / 2, behavior: 'instant' });
             await frame();
-            result.atEnd = rect(table.tHead).bottom - rect(lastRow()).bottom;
-            result.captionOverlap = rect(table.tHead).bottom - rect(table.caption).top;
+            result.atEnd = rect(heading()).bottom - rect(lastRow()).bottom;
+            result.captionOverlap = rect(heading()).bottom - rect(table.caption).top;
 
             const search = table.closest('.datatable-wrapper').querySelector('input[type="search"]');
             search.value = '30';
             search.dispatchEvent(new Event('input', { bubbles: true }));
             await frame();
             result.filtered = table.tBodies[0].rows.length;
-            result.afterFilter = rect(table.tHead).bottom - rect(lastRow()).bottom;
+            result.afterFilter = rect(heading()).bottom - rect(lastRow()).bottom;
 
             const ordinary = document.querySelector('#default');
             scrollToTable(ordinary);
             await frame();
-            result.ordinary = rect(ordinary.tHead).top;
+            result.ordinary = rect(firstHeading(ordinary)).top;
 
             const api = window.hinodeDatatables;
             const manual = document.querySelector('#manual');
@@ -130,8 +131,8 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
             api.attach(dt.dom, dt);
             scrollToTable(dt.dom);
             await frame();
-            result.reattached = rect(dt.dom.tHead).top - 40;
-            result.topCaption = rect(dt.dom.caption).bottom <= rect(dt.dom.tHead).top;
+            result.reattached = rect(firstHeading(dt.dom)).top - 40;
+            result.topCaption = rect(dt.dom.caption).bottom <= rect(firstHeading(dt.dom)).top;
 
             if (CSS.supports('animation-timeline', 'scroll(root block)') && CSS.supports('animation-range', '0px 10px')) {
               // Let any queued work finish, then leave the browser in charge of scrolling
@@ -142,7 +143,7 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
               await browserFrames();
               scrollBy({ top: 100, behavior: 'instant' });
               await browserFrames();
-              result.withoutScriptFrame = rect(dt.dom.tHead).top - 40;
+              result.withoutScriptFrame = rect(firstHeading(dt.dom)).top - 40;
               window.requestAnimationFrame = nextFrame;
             }
           } catch (error) {
