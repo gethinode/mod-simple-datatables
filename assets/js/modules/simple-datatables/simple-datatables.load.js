@@ -659,6 +659,12 @@ const dataTableObserveStickyHeader = dt => {
         if (frame === undefined) frame = requestAnimationFrame(update)
     }
     const onScroll = () => { if (!mirror) schedule() }
+    const resume = () => {
+        if (document.hidden) return
+        if (frame !== undefined) cancelAnimationFrame(frame)
+        incompatibleMirrorSize = undefined
+        update()
+    }
     container.classList.add('datatable-sticky-header')
     const observer = new ResizeObserver(schedule)
     observer.observe(table)
@@ -666,10 +672,12 @@ const dataTableObserveStickyHeader = dt => {
     observer.observe(document.body)
     const attributes = new MutationObserver(schedule)
     const attributeFilter = ['class', 'data-bs-theme', 'hidden', 'style']
-    attributes.observe(container, { attributeFilter })
-    attributes.observe(table, { subtree: true, attributeFilter })
+    attributes.observe(container, { attributes: true, attributeFilter })
+    attributes.observe(table, { attributes: true, subtree: true, attributeFilter })
     window.addEventListener('scroll', onScroll, { passive: true, capture: true })
     window.addEventListener('resize', schedule)
+    window.addEventListener('pageshow', resume)
+    document.addEventListener('visibilitychange', resume)
     dataTableStickyHeaders.set(dt, {
         container,
         schedule,
@@ -678,6 +686,8 @@ const dataTableObserveStickyHeader = dt => {
             attributes.disconnect()
             window.removeEventListener('scroll', onScroll, true)
             window.removeEventListener('resize', schedule)
+            window.removeEventListener('pageshow', resume)
+            document.removeEventListener('visibilitychange', resume)
             if (frame !== undefined) cancelAnimationFrame(frame)
             mirror?.disconnect()
             container.classList.remove('datatable-sticky-header', 'datatable-sticky-header-native',
@@ -687,7 +697,7 @@ const dataTableObserveStickyHeader = dt => {
             container.style.removeProperty('--datatable-sticky-travel')
         }
     })
-    schedule()
+    update()
 }
 
 // Wires a constructed DataTable into the behaviour that lives outside its options: a redraw when a

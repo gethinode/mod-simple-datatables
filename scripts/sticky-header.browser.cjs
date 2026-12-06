@@ -144,7 +144,11 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
             const api = window.hinodeDatatables;
             const manual = document.querySelector('#manual');
             const dt = new window.simpleDatatables.DataTable(manual, api.options(manual));
+            const startFrame = window.requestAnimationFrame;
+            window.requestAnimationFrame = () => 0;
             api.attach(manual, dt);
+            result.mirrorBeforeFrame = !!manual.closest('.datatable-sticky-frame');
+            window.requestAnimationFrame = startFrame;
             dt.destroy();
             result.restored = document.querySelector('#manual').closest('.table-responsive') !== null;
             dt.init();
@@ -238,6 +242,7 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
     assert.ok(result.afterFilter <= 1, 'the header stays within the shortened table')
     assert.ok(result.ordinary < 0, 'the default header scrolls out of view')
     assert.equal(result.restored, true)
+    assert.equal(result.mirrorBeforeFrame, true, 'initialization does not wait for a browser animation frame')
     near(result.reattached, 0, 'pin at the default navbar offset after reattaching')
     assert.equal(result.topCaption, true, 'a top caption precedes the sticky header')
     if (result.withoutScriptFrame !== undefined) near(result.withoutScriptFrame, 0, 'pin during scroll without a JavaScript frame')
