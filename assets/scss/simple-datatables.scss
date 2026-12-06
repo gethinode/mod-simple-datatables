@@ -160,6 +160,10 @@
         .datatable-ellipsis { display: none; }
     }
 }
+.datatable-sticky-mirror {
+    display: none;
+}
+
 @media screen {
     .datatable-sticky-header > table > thead {
         position: relative;
@@ -168,5 +172,76 @@
         // Resolve lengths such as rem and calc() before JavaScript reads the offset.
         scroll-margin-top: var(--datatable-sticky-offset, var(--navbar-offset, 0px));
         transform: translateY(var(--datatable-sticky-translation, 0px));
+    }
+
+    .datatable-sticky-header.datatable-sticky-header-native {
+        overflow: visible;
+    }
+
+    .datatable-sticky-header-timeline > table > thead,
+    .datatable-sticky-header-native > table > thead,
+    .datatable-sticky-header-mirrored > table > thead {
+        transform: none;
+    }
+
+    .datatable-sticky-frame {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .datatable-sticky-frame > * {
+        grid-area: 1 / 1;
+        min-width: 0;
+    }
+
+    .datatable-sticky-mirror {
+        display: block;
+        position: sticky;
+        top: var(--datatable-sticky-offset, var(--navbar-offset, 0px));
+        z-index: 1;
+        align-self: start;
+        overflow: auto hidden;
+        scrollbar-width: none;
+        background-color: var(--bs-body-bg, Canvas);
+    }
+
+    .datatable-sticky-mirror > table {
+        table-layout: fixed;
+        margin-bottom: 0;
+    }
+
+    .datatable-sticky-mirror-focused {
+        outline: auto;
+        outline-offset: -2px;
+    }
+
+    .datatable-sticky-header-mirrored > table > thead :focus-visible {
+        scroll-margin-top: var(--datatable-sticky-offset, var(--navbar-offset, 0px));
+    }
+
+    .datatable-sticky-header-timeline > table > thead > tr > *,
+    .datatable-sticky-header-native > table > thead > tr > * {
+        z-index: 1;
+        background-color: var(--bs-body-bg, Canvas);
+        background-image: linear-gradient(var(--bs-table-bg, transparent), var(--bs-table-bg, transparent));
+    }
+
+    .datatable-sticky-header-native > table > thead > tr > * {
+        position: sticky;
+        top: var(--datatable-sticky-offset, var(--navbar-offset, 0px));
+    }
+
+    // Keep the table-header group in place while the browser moves and paints its cells.
+    .datatable-sticky-header-timeline > table > thead > tr > * {
+        position: relative;
+        // Keep the name unique when stylesheets are minified independently.
+        animation: "datatable-sticky-scroll" auto linear both;
+        animation-timeline: scroll(root block);
+        animation-range: var(--datatable-sticky-start) calc(var(--datatable-sticky-start) + var(--datatable-sticky-travel));
+    }
+
+    @keyframes "datatable-sticky-scroll" {
+        from { transform: translateY(0); }
+        to { transform: translateY(var(--datatable-sticky-travel)); }
     }
 }

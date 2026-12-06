@@ -419,8 +419,155 @@ const dataTableObserveFooter = dt => {
     update()
 }
 
-// Keep the real header inside the horizontal scroll container. CSS sticky would use
-// that container as its scrollport, even when only the page scrolls vertically.
+const dataTableCanStickToPage = container => {
+    if (container.scrollHeight > container.clientHeight) return false
+    for (let ancestor = container.parentElement; ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
+        const { overflowY } = getComputedStyle(ancestor)
+        if (overflowY !== 'visible' && overflowY !== 'clip') return false
+    }
+    return true
+}
+
+const dataTableHeaderControls = 'a, button, input, select, textarea, [tabindex], [contenteditable]'
+
+const dataTableKeepFocus = (container, move) => {
+    const focused = document.activeElement
+    move()
+    if (focused && focused !== document.activeElement && container.contains(focused)) {
+        focused.focus({ preventScroll: true })
+    }
+}
+
+// The mirror shares the table's column widths and horizontal scroll position. Its own
+// sticky box sits outside the horizontal scroll container, so vertical movement is native.
+const dataTableCreateHeaderMirror = (container, table, schedule) => {
+    const frame = document.createElement('div')
+    frame.className = 'datatable-sticky-frame'
+    const mirror = document.createElement('div')
+    mirror.className = 'datatable-sticky-mirror'
+    mirror.setAttribute('aria-hidden', 'true')
+    mirror.tabIndex = -1
+    const visualTable = document.createElement('table')
+    const colgroup = document.createElement('colgroup')
+    visualTable.append(colgroup)
+    mirror.append(visualTable)
+    container.before(frame)
+    dataTableKeepFocus(container, () => frame.append(container, mirror))
+
+    const controls = '.datatable-sorter'
+    let writtenToMirror
+    let writtenToTable
+    const copyScrollToMirror = () => {
+        if (mirror.scrollLeft === container.scrollLeft) return
+        mirror.scrollLeft = container.scrollLeft
+        writtenToMirror = mirror.scrollLeft
+    }
+    const syncMirror = () => {
+        const fromMirror = writtenToTable === container.scrollLeft
+        writtenToTable = undefined
+        if (!fromMirror) copyScrollToMirror()
+    }
+    const syncTable = () => {
+        const fromTable = writtenToMirror === mirror.scrollLeft
+        writtenToMirror = undefined
+        if (fromTable || container.scrollLeft === mirror.scrollLeft) return
+        container.scrollLeft = mirror.scrollLeft
+        writtenToTable = container.scrollLeft
+    }
+    container.addEventListener('scroll', syncMirror)
+    mirror.addEventListener('scroll', syncTable)
+    container.addEventListener('focusin', schedule)
+    container.addEventListener('focusout', schedule)
+    mirror.addEventListener('pointerdown', event => {
+        if (event.pointerType === 'mouse' && event.target.closest(controls)) event.preventDefault()
+    })
+    const originalSorter = target => {
+        const control = target.closest(controls)
+        const index = Array.from(visualTable.querySelectorAll(controls)).indexOf(control)
+        return table.tHead?.querySelectorAll(controls)[index]
+    }
+    mirror.addEventListener('focusin', event => {
+        const original = originalSorter(event.target)
+        if (original) original.focus({ preventScroll: true })
+        else event.target.blur()
+    })
+    mirror.addEventListener('click', event => {
+        const original = originalSorter(event.target)
+        if (!original) return
+        event.preventDefault()
+        event.stopPropagation()
+        original.click()
+    })
+
+    const inheritedProperties = ['--datatable-sticky-offset', '--navbar-offset', '--bs-body-bg',
+        '--bs-body-color', '--bs-border-color', '--bs-border-width']
+    let markup
+    let geometry
+    return {
+        refresh: header => {
+            visualTable.className = table.className
+            visualTable.classList.remove('data-table')
+            const theme = table.getAttribute('data-bs-theme') ?? container.getAttribute('data-bs-theme')
+            if (theme === null) mirror.removeAttribute('data-bs-theme')
+            else mirror.setAttribute('data-bs-theme', theme)
+            const sourceStyle = getComputedStyle(header)
+            const sharedStyle = getComputedStyle(frame)
+            for (const property of inheritedProperties) {
+                const value = sourceStyle.getPropertyValue(property)
+                if (value !== sharedStyle.getPropertyValue(property)) mirror.style.setProperty(property, value)
+                else mirror.style.removeProperty(property)
+            }
+            const nextMarkup = header.outerHTML
+            if (markup !== nextMarkup) {
+                markup = nextMarkup
+                const clone = header.cloneNode(true)
+                clone.removeAttribute('id')
+                clone.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'))
+                clone.querySelectorAll(controls).forEach(element => { element.tabIndex = -1 })
+                visualTable.tHead?.remove()
+                visualTable.append(clone)
+            }
+            const columns = Array.from(header.rows[0].cells, cell => [cell.getBoundingClientRect().width, cell.colSpan])
+            const bounds = container.getBoundingClientRect()
+            const start = header.getBoundingClientRect().top - bounds.top
+            const end = bounds.bottom - table.rows[table.rows.length - 1].getBoundingClientRect().bottom
+            const width = table.getBoundingClientRect().width
+            const nextGeometry = JSON.stringify([columns, start, end, width])
+            if (nextGeometry !== geometry) {
+                geometry = nextGeometry
+                colgroup.replaceChildren(...columns.filter(([size]) => size > 0).map(([size, span]) => {
+                    const col = document.createElement('col')
+                    col.span = span
+                    col.style.width = `${size / span}px`
+                    return col
+                }))
+                visualTable.style.width = `${width}px`
+                mirror.style.marginTop = `${Math.max(0, start)}px`
+                mirror.style.marginBottom = `${Math.max(0, end)}px`
+            }
+            const focused = Array.from(header.querySelectorAll(controls)).findIndex(element => element.matches(':focus-visible'))
+            visualTable.querySelectorAll(controls).forEach((element, index) => {
+                element.classList.toggle('datatable-sticky-mirror-focused', index === focused)
+            })
+            copyScrollToMirror()
+            const visualCells = visualTable.tHead.rows[0].cells
+            return Array.from(header.rows[0].cells).every((cell, index) => {
+                const original = cell.getBoundingClientRect()
+                const visual = visualCells[index].getBoundingClientRect()
+                return Math.abs(original.width - visual.width) <= 1 &&
+                    (!original.width || (Math.abs(original.left - visual.left) <= 1 &&
+                        Math.abs(original.height - visual.height) <= 1))
+            })
+        },
+        disconnect: () => {
+            container.removeEventListener('scroll', syncMirror)
+            container.removeEventListener('focusin', schedule)
+            container.removeEventListener('focusout', schedule)
+            dataTableKeepFocus(container, () => frame.replaceWith(container))
+        }
+    }
+}
+
 const dataTableStickyHeaders = new WeakMap()
 const dataTableObserveStickyHeader = dt => {
     const container = dt.containerDOM
@@ -429,51 +576,128 @@ const dataTableObserveStickyHeader = dt => {
     previous?.disconnect()
 
     const table = dt.dom
+    const scrollTimeline = CSS.supports('animation-timeline', 'scroll(root block)') &&
+        CSS.supports('animation-range', '0px 10px')
     let frame
     let translation = 0
+    let timelineStart
+    let timelineTravel
+    let mirror
+    let incompatibleMirrorSize
+    const removeMirror = () => {
+        mirror?.disconnect()
+        mirror = undefined
+        container.classList.remove('datatable-sticky-header-mirrored')
+    }
     const update = () => {
         frame = undefined
         const header = table.tHead
-        if (!header?.rows.length || !header.getClientRects().length) return
+        if (!header?.rows.length || !header.getClientRects().length || getComputedStyle(header).visibility === 'hidden') {
+            removeMirror()
+            return
+        }
+
+        const canStickToPage = dataTableCanStickToPage(container)
+        const overflows = container.scrollWidth > container.clientWidth
+        // Native sticky cells can cover a bottom caption, which lies outside the row grid.
+        const fitsPage = canStickToPage && !overflows &&
+            !(table.caption && getComputedStyle(table.caption).captionSide === 'bottom')
+        container.classList.toggle('datatable-sticky-header-native', fitsPage)
+        const overflowX = getComputedStyle(container).overflowX
+        const mirrorSize = `${container.clientWidth}:${table.offsetWidth}:${header.offsetHeight}`
+        const canMirror = canStickToPage && overflows && header.rows.length === 1 &&
+            (overflowX === 'auto' || overflowX === 'scroll') && mirrorSize !== incompatibleMirrorSize &&
+            !header.matches(dataTableHeaderControls) &&
+            Array.from(header.querySelectorAll(dataTableHeaderControls)).every(control => control.matches('.datatable-sorter'))
+        if (canMirror) {
+            container.classList.remove('datatable-sticky-header-timeline')
+            container.classList.add('datatable-sticky-header-mirrored')
+            mirror ??= dataTableCreateHeaderMirror(container, table, schedule)
+            if (mirror.refresh(header)) return
+            // Leave settings such as ID-scoped cell borders or padding on the real header.
+            incompatibleMirrorSize = mirrorSize
+        }
+        removeMirror()
+        container.classList.toggle('datatable-sticky-header-timeline', scrollTimeline && !fitsPage)
+        if (fitsPage) return
 
         const bounds = header.getBoundingClientRect()
-        const top = parseFloat(getComputedStyle(header).scrollMarginTop) || 0
+        const style = getComputedStyle(header)
+        const top = parseFloat(style.scrollMarginTop) || 0
+        // The scroll timeline moves the cells, so the header group stays in its layout position.
+        const appliedTranslation = scrollTimeline ? 0 : translation
+        const naturalTop = bounds.top - appliedTranslation
+        const naturalBottom = bounds.bottom - appliedTranslation
         // The row grid ends before a bottom caption. A header-only table has no room to move.
         const lastRow = table.rows[table.rows.length - 1]
-        const end = header.contains(lastRow) ? bounds.bottom - translation : lastRow.getBoundingClientRect().bottom
-        const distanceToTop = top - bounds.top + translation
-        const distanceToEnd = end - bounds.bottom + translation
-        const nextTranslation = Math.max(0, Math.min(distanceToTop, distanceToEnd))
-        if (nextTranslation !== translation) {
-            translation = nextTranslation
-            // The container survives redraws, so a replacement thead inherits the position.
-            container.style.setProperty('--datatable-sticky-translation', `${translation}px`)
+        const end = header.contains(lastRow) ? naturalBottom : lastRow.getBoundingClientRect().bottom
+        const distanceToTop = top - naturalTop
+        const travel = Math.max(0, end - naturalBottom)
+        // The container survives redraws, so a replacement thead inherits the positioning.
+        if (scrollTimeline) {
+            // The browser moves the header in sync with scrolling. Measure its range here
+            // and round away subpixel noise so scrolling itself doesn't reset the animation.
+            const start = (window.scrollY - distanceToTop).toFixed(2)
+            const distance = travel.toFixed(2)
+            if (start !== timelineStart || distance !== timelineTravel) {
+                timelineStart = start
+                timelineTravel = distance
+                container.style.setProperty('--datatable-sticky-start', `${start}px`)
+                container.style.setProperty('--datatable-sticky-travel', `${distance}px`)
+            }
+        } else {
+            const nextTranslation = Math.max(0, Math.min(distanceToTop, travel))
+            if (nextTranslation !== translation) {
+                translation = nextTranslation
+                container.style.setProperty('--datatable-sticky-translation', `${translation}px`)
+            }
         }
         // While pinned, content above the table can move it without resizing it.
-        if (distanceToTop >= 0 && distanceToEnd > 0 && end > top) schedule()
+        if (distanceToTop >= 0 && travel > 0 && end > top) schedule()
     }
     const schedule = () => {
         if (frame === undefined) frame = requestAnimationFrame(update)
     }
+    const onScroll = () => { if (!mirror) schedule() }
+    const resume = () => {
+        if (document.hidden) return
+        if (frame !== undefined) cancelAnimationFrame(frame)
+        incompatibleMirrorSize = undefined
+        update()
+    }
     container.classList.add('datatable-sticky-header')
     const observer = new ResizeObserver(schedule)
     observer.observe(table)
+    observer.observe(container)
     observer.observe(document.body)
-    window.addEventListener('scroll', schedule, { passive: true, capture: true })
+    const attributes = new MutationObserver(schedule)
+    const attributeFilter = ['class', 'data-bs-theme', 'hidden', 'style']
+    attributes.observe(container, { attributes: true, attributeFilter })
+    attributes.observe(table, { attributes: true, subtree: true, attributeFilter })
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true })
     window.addEventListener('resize', schedule)
+    window.addEventListener('pageshow', resume)
+    document.addEventListener('visibilitychange', resume)
     dataTableStickyHeaders.set(dt, {
         container,
         schedule,
         disconnect: () => {
             observer.disconnect()
-            window.removeEventListener('scroll', schedule, true)
+            attributes.disconnect()
+            window.removeEventListener('scroll', onScroll, true)
             window.removeEventListener('resize', schedule)
+            window.removeEventListener('pageshow', resume)
+            document.removeEventListener('visibilitychange', resume)
             if (frame !== undefined) cancelAnimationFrame(frame)
-            container.classList.remove('datatable-sticky-header')
+            mirror?.disconnect()
+            container.classList.remove('datatable-sticky-header', 'datatable-sticky-header-native',
+                'datatable-sticky-header-timeline', 'datatable-sticky-header-mirrored')
             container.style.removeProperty('--datatable-sticky-translation')
+            container.style.removeProperty('--datatable-sticky-start')
+            container.style.removeProperty('--datatable-sticky-travel')
         }
     })
-    schedule()
+    update()
 }
 
 // Wires a constructed DataTable into the behaviour that lives outside its options: a redraw when a
