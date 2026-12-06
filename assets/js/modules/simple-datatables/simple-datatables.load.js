@@ -419,6 +419,63 @@ const dataTableObserveFooter = dt => {
     update()
 }
 
+// Keep the real header inside the horizontal scroll container. CSS sticky would use
+// that container as its scrollport, even when only the page scrolls vertically.
+const dataTableStickyHeaders = new WeakMap()
+const dataTableObserveStickyHeader = dt => {
+    const container = dt.containerDOM
+    const previous = dataTableStickyHeaders.get(dt)
+    if (!container || previous?.container === container) return
+    previous?.disconnect()
+
+    const table = dt.dom
+    let frame
+    let translation = 0
+    const update = () => {
+        frame = undefined
+        const header = table.tHead
+        if (!header?.rows.length || !header.getClientRects().length) return
+
+        const bounds = header.getBoundingClientRect()
+        const top = parseFloat(getComputedStyle(header).scrollMarginTop) || 0
+        // The row grid ends before a bottom caption. A header-only table has no room to move.
+        const lastRow = table.rows[table.rows.length - 1]
+        const end = header.contains(lastRow) ? bounds.bottom - translation : lastRow.getBoundingClientRect().bottom
+        const distanceToTop = top - bounds.top + translation
+        const distanceToEnd = end - bounds.bottom + translation
+        const nextTranslation = Math.max(0, Math.min(distanceToTop, distanceToEnd))
+        if (nextTranslation !== translation) {
+            translation = nextTranslation
+            // The container survives redraws, so a replacement thead inherits the position.
+            container.style.setProperty('--datatable-sticky-translation', `${translation}px`)
+        }
+        // While pinned, content above the table can move it without resizing it.
+        if (distanceToTop >= 0 && distanceToEnd > 0 && end > top) schedule()
+    }
+    const schedule = () => {
+        if (frame === undefined) frame = requestAnimationFrame(update)
+    }
+    container.classList.add('datatable-sticky-header')
+    const observer = new ResizeObserver(schedule)
+    observer.observe(table)
+    observer.observe(document.body)
+    window.addEventListener('scroll', schedule, { passive: true, capture: true })
+    window.addEventListener('resize', schedule)
+    dataTableStickyHeaders.set(dt, {
+        container,
+        schedule,
+        disconnect: () => {
+            observer.disconnect()
+            window.removeEventListener('scroll', schedule, true)
+            window.removeEventListener('resize', schedule)
+            if (frame !== undefined) cancelAnimationFrame(frame)
+            container.classList.remove('datatable-sticky-header')
+            container.style.removeProperty('--datatable-sticky-translation')
+        }
+    })
+    schedule()
+}
+
 // Wires a constructed DataTable into the behaviour that lives outside its options: a redraw when a
 // wrapped table crosses its breakpoint, responsive scrolling, and the category filter button group.
 // The filter buttons are bound once, when the module runs, so a table is only filtered by a button
@@ -449,11 +506,20 @@ const dataTableAttach = (tbl, dt) => {
     }
 
     if (tbl.getAttribute('data-table-controls-layout') === 'list') dataTableObserveFooter(dt)
+    const stickyHeader = tbl.getAttribute('data-table-sticky-header') === 'true'
+    if (stickyHeader) dataTableObserveStickyHeader(dt)
 
     if (dataTableAttached.has(dt)) {
         return
     }
     dataTableAttached.add(dt)
+
+    if (stickyHeader) {
+        const schedule = () => dataTableStickyHeaders.get(dt)?.schedule()
+        for (const event of ['init', 'sort', 'page', 'perpage', 'search', 'multisearch', 'update', 'refresh']) {
+            dt.on(`datatable.${event}`, schedule)
+        }
+    }
 
     if (tbl.getAttribute('data-table-controls-layout') === 'list') {
         // Our compact translations share a numeric start–end range. Collapse equal indices
@@ -475,6 +541,8 @@ const dataTableAttach = (tbl, dt) => {
     dt.on('datatable.destroy', () => {
         dataTableFooters.get(dt)?.disconnect()
         dataTableFooters.delete(dt)
+        dataTableStickyHeaders.get(dt)?.disconnect()
+        dataTableStickyHeaders.delete(dt)
         const wrappers = dataTableResponsive.get(dt)
         if (wrappers) {
             wrappers.forEach(({ wrapper, responsiveClasses }) => wrapper.classList.add(...responsiveClasses))

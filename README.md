@@ -62,6 +62,17 @@ placeholder disappears. Values are treated as plain text, and omitted values use
 the active language's translations. These settings also apply to manually initialized
 tables using `window.hinodeDatatables.options(table)`.
 
+### Sticky column headings
+
+Set `data-table-sticky-header="true"` on a data table, or use `sticky-header="true"`
+in Hinode's table shortcode. The headings stay visible while scrolling through the table
+and follow the columns when scrolling sideways. They scroll away at the end of the table.
+
+The header uses `--navbar-offset` when available and otherwise pins to the top of the
+viewport. Set `--datatable-sticky-offset` on the table or an enclosing element to account
+for a second sticky navigation row. For example, a two-rem row can use
+`--datatable-sticky-offset: calc(var(--navbar-offset, 0px) + 2rem)`.
+
 ### Responsive tables
 
 Place a table in its own Bootstrap `.table-responsive` or `.table-responsive-{sm|md|lg|xl|xxl}`
@@ -141,8 +152,8 @@ withDatatables(api => {
 ### Browser regression checks
 
 Run `pnpm test:browser` to build the example site and check responsive focus rings, scrolling,
-breakpoints, and the attach/destroy lifecycle in headless Chrome or Chromium. Set `CHROME_BIN` to
-the browser executable if it is not installed in a standard location.
+sticky headers, breakpoints, and the attach/destroy lifecycle in headless Chrome or Chromium.
+Set `CHROME_BIN` to the browser executable if it is not installed in a standard location.
 
 <!-- MARKDOWN LINKS -->
 [hugo]: https://gohugo.io

@@ -160,3 +160,13 @@
         .datatable-ellipsis { display: none; }
     }
 }
+@media screen {
+    .datatable-sticky-header > table > thead {
+        position: relative;
+        z-index: 1;
+        background-color: var(--bs-body-bg, Canvas);
+        // Resolve lengths such as rem and calc() before JavaScript reads the offset.
+        scroll-margin-top: var(--datatable-sticky-offset, var(--navbar-offset, 0px));
+        transform: translateY(var(--datatable-sticky-translation, 0px));
+    }
+}
