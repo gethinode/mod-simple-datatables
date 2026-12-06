@@ -170,16 +170,30 @@
         transform: translateY(var(--datatable-sticky-translation, 0px));
     }
 
-    .datatable-sticky-header-timeline > table > thead {
+    .datatable-sticky-header.datatable-sticky-header-native {
+        overflow: visible;
+    }
+
+    .datatable-sticky-header-timeline > table > thead,
+    .datatable-sticky-header-native > table > thead {
         transform: none;
+    }
+
+    .datatable-sticky-header-timeline > table > thead > tr > *,
+    .datatable-sticky-header-native > table > thead > tr > * {
+        z-index: 1;
+        background-color: var(--bs-body-bg, Canvas);
+        background-image: linear-gradient(var(--bs-table-bg, transparent), var(--bs-table-bg, transparent));
+    }
+
+    .datatable-sticky-header-native > table > thead > tr > * {
+        position: sticky;
+        top: var(--datatable-sticky-offset, var(--navbar-offset, 0px));
     }
 
     // Keep the table-header group in place while the browser moves and paints its cells.
     .datatable-sticky-header-timeline > table > thead > tr > * {
         position: relative;
-        z-index: 1;
-        background-color: var(--bs-body-bg, Canvas);
-        background-image: linear-gradient(var(--bs-table-bg, transparent), var(--bs-table-bg, transparent));
         // Keep the name unique when stylesheets are minified independently.
         animation: "datatable-sticky-scroll" auto linear both;
         animation-timeline: scroll(root block);

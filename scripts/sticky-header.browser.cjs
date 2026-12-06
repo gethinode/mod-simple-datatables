@@ -37,6 +37,7 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
         html { overflow-anchor: none; }
         header { position: fixed; inset: 0 0 auto; height: 40px; z-index: 20; }
         main { margin: 60px auto 100vh; width: min(390px, 100%); }
+        .wide { width: min(740px, 100%); margin: 0 auto 100vh; }
         nav { position: sticky; top: var(--navbar-offset); height: 2rem; z-index: 10; }
         section { --datatable-sticky-offset: calc(var(--navbar-offset) + 2rem); }
         table { min-width: 720px; }
@@ -50,6 +51,8 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
         ${table('default')}
         ${table('manual', 'data-table-sticky-header="true" data-table-init="manual"', 'Above the grid')}
       </main>
+      <div class="wide">${table('fitting', 'data-table-sticky-header="true"')}</div>
+      <div class="wide">${table('fitting-caption', 'data-table-sticky-header="true"', 'Below a fitting table')}</div>
       <script src="${pathToFileURL(bundle)}"></script>
       <script>
         addEventListener('load', async () => {
@@ -134,6 +137,15 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
             result.reattached = rect(firstHeading(dt.dom)).top - 40;
             result.topCaption = rect(dt.dom.caption).bottom <= rect(firstHeading(dt.dom)).top;
 
+            const captioned = document.querySelector('#fitting-caption');
+            const captionedLast = captioned.rows[captioned.rows.length - 1];
+            scrollTo({ top: scrollY + rect(captionedLast).bottom - 40 - rect(firstHeading(captioned)).height / 2, behavior: 'instant' });
+            await frame();
+            result.fittingCaptionOverlap = rect(firstHeading(captioned)).bottom - rect(captioned.caption).top;
+
+            scrollToTable(dt.dom);
+            await frame();
+
             if (CSS.supports('animation-timeline', 'scroll(root block)') && CSS.supports('animation-range', '0px 10px')) {
               // Let any queued work finish, then leave the browser in charge of scrolling
               // while the module cannot request another frame.
@@ -146,6 +158,21 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
               result.withoutScriptFrame = rect(firstHeading(dt.dom)).top - 40;
               window.requestAnimationFrame = nextFrame;
             }
+
+            const fitting = document.querySelector('#fitting');
+            const box = fitting.parentElement;
+            result.fits = box.scrollWidth <= box.clientWidth;
+            const browserFrame = requestAnimationFrame.bind(window);
+            const browserFrames = () => new Promise(resolve => browserFrame(() => browserFrame(resolve)));
+            window.requestAnimationFrame = () => 0;
+            await browserFrames();
+            for (const cell of fitting.tHead.rows[0].cells) {
+              cell.getAnimations().forEach(animation => animation.cancel());
+            }
+            scrollToTable(fitting);
+            await browserFrames();
+            result.fittingAfterAnimationStops = rect(firstHeading(fitting)).top - 40;
+            window.requestAnimationFrame = browserFrame;
           } catch (error) {
             result.error = String(error);
           }
@@ -181,6 +208,9 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
     near(result.reattached, 0, 'pin at the default navbar offset after reattaching')
     assert.equal(result.topCaption, true, 'a top caption precedes the sticky header')
     if (result.withoutScriptFrame !== undefined) near(result.withoutScriptFrame, 0, 'pin during scroll without a JavaScript frame')
+    assert.equal(result.fits, true, 'the fitting case has no horizontal overflow')
+    near(result.fittingAfterAnimationStops, 0, 'pin a fitting table when browser animation stops')
+    assert.ok(result.fittingCaptionOverlap <= 1, 'a fitting table releases before the bottom caption')
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
   }

@@ -419,8 +419,20 @@ const dataTableObserveFooter = dt => {
     update()
 }
 
-// Keep the real header inside the horizontal scroll container. CSS sticky would use
-// that container as its scrollport, even when only the page scrolls vertically.
+// A fitting table can use viewport sticky positioning once its overflow is visible.
+const dataTableFitsPage = (container, table) => {
+    if (container.scrollWidth > container.clientWidth || container.scrollHeight > container.clientHeight) return false
+    // Native sticky cells can cover a bottom caption, which lies outside the row grid.
+    if (table.caption && getComputedStyle(table.caption).captionSide === 'bottom') return false
+    for (let ancestor = container.parentElement; ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
+        const { overflowY } = getComputedStyle(ancestor)
+        if (overflowY !== 'visible' && overflowY !== 'clip') return false
+    }
+    return true
+}
+
+// Keep the real header inside the horizontal scroll container when the table needs it.
+// CSS sticky would use that container as its scrollport, even when only the page scrolls vertically.
 const dataTableStickyHeaders = new WeakMap()
 const dataTableObserveStickyHeader = dt => {
     const container = dt.containerDOM
@@ -439,6 +451,11 @@ const dataTableObserveStickyHeader = dt => {
         frame = undefined
         const header = table.tHead
         if (!header?.rows.length || !header.getClientRects().length) return
+
+        const fitsPage = dataTableFitsPage(container, table)
+        container.classList.toggle('datatable-sticky-header-native', fitsPage)
+        container.classList.toggle('datatable-sticky-header-timeline', scrollTimeline && !fitsPage)
+        if (fitsPage) return
 
         const bounds = header.getBoundingClientRect()
         const style = getComputedStyle(header)
@@ -478,9 +495,9 @@ const dataTableObserveStickyHeader = dt => {
         if (frame === undefined) frame = requestAnimationFrame(update)
     }
     container.classList.add('datatable-sticky-header')
-    container.classList.toggle('datatable-sticky-header-timeline', scrollTimeline)
     const observer = new ResizeObserver(schedule)
     observer.observe(table)
+    observer.observe(container)
     observer.observe(document.body)
     window.addEventListener('scroll', schedule, { passive: true, capture: true })
     window.addEventListener('resize', schedule)
@@ -492,7 +509,7 @@ const dataTableObserveStickyHeader = dt => {
             window.removeEventListener('scroll', schedule, true)
             window.removeEventListener('resize', schedule)
             if (frame !== undefined) cancelAnimationFrame(frame)
-            container.classList.remove('datatable-sticky-header', 'datatable-sticky-header-timeline')
+            container.classList.remove('datatable-sticky-header', 'datatable-sticky-header-native', 'datatable-sticky-header-timeline')
             container.style.removeProperty('--datatable-sticky-translation')
             container.style.removeProperty('--datatable-sticky-start')
             container.style.removeProperty('--datatable-sticky-travel')
