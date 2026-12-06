@@ -132,6 +132,19 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
             await frame();
             result.reattached = rect(dt.dom.tHead).top - 40;
             result.topCaption = rect(dt.dom.caption).bottom <= rect(dt.dom.tHead).top;
+
+            if (CSS.supports('animation-timeline', 'scroll(root block)') && CSS.supports('animation-range', '0px 10px')) {
+              // Let any queued work finish, then leave the browser in charge of scrolling
+              // while the module cannot request another frame.
+              const nextFrame = requestAnimationFrame.bind(window);
+              const browserFrames = () => new Promise(resolve => nextFrame(() => nextFrame(resolve)));
+              window.requestAnimationFrame = () => 0;
+              await browserFrames();
+              scrollBy({ top: 100, behavior: 'instant' });
+              await browserFrames();
+              result.withoutScriptFrame = rect(dt.dom.tHead).top - 40;
+              window.requestAnimationFrame = nextFrame;
+            }
           } catch (error) {
             result.error = String(error);
           }
@@ -166,6 +179,7 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
     assert.equal(result.restored, true)
     near(result.reattached, 0, 'pin at the default navbar offset after reattaching')
     assert.equal(result.topCaption, true, 'a top caption precedes the sticky header')
+    if (result.withoutScriptFrame !== undefined) near(result.withoutScriptFrame, 0, 'pin during scroll without a JavaScript frame')
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
   }

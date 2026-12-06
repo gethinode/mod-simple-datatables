@@ -169,4 +169,16 @@
         scroll-margin-top: var(--datatable-sticky-offset, var(--navbar-offset, 0px));
         transform: translateY(var(--datatable-sticky-translation, 0px));
     }
+
+    .datatable-sticky-header-timeline > table > thead {
+        // Keep the name unique when stylesheets are minified independently.
+        animation: "datatable-sticky-scroll" auto linear both;
+        animation-timeline: scroll(root block);
+        animation-range: var(--datatable-sticky-start) calc(var(--datatable-sticky-start) + var(--datatable-sticky-travel));
+    }
+
+    @keyframes "datatable-sticky-scroll" {
+        from { transform: translateY(0); }
+        to { transform: translateY(var(--datatable-sticky-travel)); }
+    }
 }

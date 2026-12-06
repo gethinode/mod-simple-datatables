@@ -429,33 +429,57 @@ const dataTableObserveStickyHeader = dt => {
     previous?.disconnect()
 
     const table = dt.dom
+    const scrollTimeline = CSS.supports('animation-timeline', 'scroll(root block)') &&
+        CSS.supports('animation-range', '0px 10px')
     let frame
     let translation = 0
+    let timelineStart
+    let timelineTravel
     const update = () => {
         frame = undefined
         const header = table.tHead
         if (!header?.rows.length || !header.getClientRects().length) return
 
         const bounds = header.getBoundingClientRect()
-        const top = parseFloat(getComputedStyle(header).scrollMarginTop) || 0
+        const style = getComputedStyle(header)
+        const top = parseFloat(style.scrollMarginTop) || 0
+        const appliedTranslation = scrollTimeline && style.transform !== 'none'
+            ? new DOMMatrixReadOnly(style.transform).m42
+            : translation
+        const naturalTop = bounds.top - appliedTranslation
+        const naturalBottom = bounds.bottom - appliedTranslation
         // The row grid ends before a bottom caption. A header-only table has no room to move.
         const lastRow = table.rows[table.rows.length - 1]
-        const end = header.contains(lastRow) ? bounds.bottom - translation : lastRow.getBoundingClientRect().bottom
-        const distanceToTop = top - bounds.top + translation
-        const distanceToEnd = end - bounds.bottom + translation
-        const nextTranslation = Math.max(0, Math.min(distanceToTop, distanceToEnd))
-        if (nextTranslation !== translation) {
-            translation = nextTranslation
-            // The container survives redraws, so a replacement thead inherits the position.
-            container.style.setProperty('--datatable-sticky-translation', `${translation}px`)
+        const end = header.contains(lastRow) ? naturalBottom : lastRow.getBoundingClientRect().bottom
+        const distanceToTop = top - naturalTop
+        const travel = Math.max(0, end - naturalBottom)
+        // The container survives redraws, so a replacement thead inherits the positioning.
+        if (scrollTimeline) {
+            // The browser moves the header in sync with scrolling. Measure its range here
+            // and round away subpixel noise so scrolling itself doesn't reset the animation.
+            const start = (window.scrollY - distanceToTop).toFixed(2)
+            const distance = travel.toFixed(2)
+            if (start !== timelineStart || distance !== timelineTravel) {
+                timelineStart = start
+                timelineTravel = distance
+                container.style.setProperty('--datatable-sticky-start', `${start}px`)
+                container.style.setProperty('--datatable-sticky-travel', `${distance}px`)
+            }
+        } else {
+            const nextTranslation = Math.max(0, Math.min(distanceToTop, travel))
+            if (nextTranslation !== translation) {
+                translation = nextTranslation
+                container.style.setProperty('--datatable-sticky-translation', `${translation}px`)
+            }
         }
         // While pinned, content above the table can move it without resizing it.
-        if (distanceToTop >= 0 && distanceToEnd > 0 && end > top) schedule()
+        if (distanceToTop >= 0 && travel > 0 && end > top) schedule()
     }
     const schedule = () => {
         if (frame === undefined) frame = requestAnimationFrame(update)
     }
     container.classList.add('datatable-sticky-header')
+    container.classList.toggle('datatable-sticky-header-timeline', scrollTimeline)
     const observer = new ResizeObserver(schedule)
     observer.observe(table)
     observer.observe(document.body)
@@ -469,8 +493,10 @@ const dataTableObserveStickyHeader = dt => {
             window.removeEventListener('scroll', schedule, true)
             window.removeEventListener('resize', schedule)
             if (frame !== undefined) cancelAnimationFrame(frame)
-            container.classList.remove('datatable-sticky-header')
+            container.classList.remove('datatable-sticky-header', 'datatable-sticky-header-timeline')
             container.style.removeProperty('--datatable-sticky-translation')
+            container.style.removeProperty('--datatable-sticky-start')
+            container.style.removeProperty('--datatable-sticky-travel')
         }
     })
     schedule()
