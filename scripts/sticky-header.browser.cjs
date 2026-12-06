@@ -63,7 +63,8 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
           const container = table.closest('.datatable-container');
           const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           const scrollToTable = target => scrollTo({ top: scrollY + rect(target).top + 120, behavior: 'instant' });
-          const firstHeading = target => target.tHead.rows[0].cells[0];
+          const visibleHeader = target => target.closest('.datatable-sticky-frame')?.querySelector('.datatable-sticky-mirror thead') || target.tHead;
+          const firstHeading = target => visibleHeader(target).rows[0].cells[0];
           const heading = () => firstHeading(table);
           const lastRow = () => table.rows[table.rows.length - 1];
           try {
@@ -74,11 +75,22 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
             const initialLeft = rect(heading()).left;
             container.scrollLeft = 120;
             await frame();
+            const mirror = visibleHeader(table).closest('[aria-hidden="true"]');
+            result.mirrorHidden = mirror !== null;
+            result.mirrorTabIndex = mirror?.tabIndex;
             const cell = table.tBodies[0].rows[0].cells[0];
             result.leftShift = initialLeft - rect(heading()).left;
             result.alignment = rect(heading()).left - rect(cell).left;
             const head = rect(heading());
             result.headerOnTop = heading().contains(document.elementFromPoint(rect(container).left + 20, head.top + head.height / 2));
+
+            container.addEventListener('scroll', () => { container.scrollLeft = 220; }, { once: true });
+            container.scrollLeft = 100;
+            await frame();
+            await frame();
+            result.newerScroll = [container.scrollLeft, mirror?.scrollLeft];
+            container.scrollLeft = 120;
+            await frame();
 
             heading().querySelector('.datatable-sorter').click();
             await frame();
@@ -90,16 +102,22 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
             await frame();
             result.afterLayoutShift = rect(heading()).top - rect(bar).bottom;
 
-            pane.style.setProperty('--datatable-sticky-offset', 'calc(var(--navbar-offset) + 2rem + 12px)');
+            table.style.setProperty('--datatable-sticky-offset', 'calc(var(--navbar-offset) + 2rem + 12px)');
             await frame();
             result.afterOffsetChange = rect(heading()).top - rect(bar).bottom;
-            pane.style.removeProperty('--datatable-sticky-offset');
+            table.style.removeProperty('--datatable-sticky-offset');
 
             pane.hidden = true;
             await frame();
             pane.hidden = false;
             await frame();
             result.afterShow = rect(heading()).top - rect(bar).bottom;
+
+            table.tHead.hidden = true;
+            await frame();
+            result.hiddenHeaderClearsMirror = !table.closest('.datatable-sticky-frame');
+            table.tHead.hidden = false;
+            await frame();
 
             document.documentElement.style.fontSize = '20px';
             dispatchEvent(new Event('resize'));
@@ -134,6 +152,17 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
             api.attach(dt.dom, dt);
             scrollToTable(dt.dom);
             await frame();
+
+            const fitting = document.querySelector('#fitting');
+            const liveSorter = fitting.tHead.querySelector('.datatable-sorter');
+            liveSorter.focus({ preventScroll: true });
+            fitting.closest('.wide').style.width = '390px';
+            await frame();
+            result.narrowingKeepsFocus = document.activeElement === liveSorter && !!fitting.closest('.datatable-sticky-frame');
+            fitting.closest('.wide').style.width = '';
+            await frame();
+            result.wideningKeepsFocus = document.activeElement === liveSorter && !fitting.closest('.datatable-sticky-frame');
+            liveSorter.blur();
             result.reattached = rect(firstHeading(dt.dom)).top - 40;
             result.topCaption = rect(dt.dom.caption).bottom <= rect(firstHeading(dt.dom)).top;
 
@@ -153,13 +182,15 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
               const browserFrames = () => new Promise(resolve => nextFrame(() => nextFrame(resolve)));
               window.requestAnimationFrame = () => 0;
               await browserFrames();
+              for (const cell of visibleHeader(dt.dom).rows[0].cells) {
+                cell.getAnimations().forEach(animation => animation.cancel());
+              }
               scrollBy({ top: 100, behavior: 'instant' });
               await browserFrames();
               result.withoutScriptFrame = rect(firstHeading(dt.dom)).top - 40;
               window.requestAnimationFrame = nextFrame;
             }
 
-            const fitting = document.querySelector('#fitting');
             const box = fitting.parentElement;
             result.fits = box.scrollWidth <= box.clientWidth;
             const browserFrame = requestAnimationFrame.bind(window);
@@ -193,11 +224,13 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
     near(result.leftShift, 120, 'horizontal header movement')
     near(result.alignment, 0, 'header and body column alignment')
     assert.equal(result.headerOnTop, true, 'the pinned header receives pointer input')
+    assert.deepEqual(result.newerScroll, [220, 220], 'an older mirrored scroll event cannot undo newer movement')
     assert.equal(result.sorted, 'Type 01')
     near(result.afterSort, 0, 'pin after sorting')
     near(result.afterLayoutShift, 0, 'pin when content above the table shifts')
     near(result.afterOffsetChange, 12, 'pin at the updated offset without scroll or resize')
     near(result.afterShow, 0, 'pin after changing tabs')
+    assert.equal(result.hiddenHeaderClearsMirror, true, 'hiding the semantic header also removes its mirror')
     near(result.afterResize, 0, 'pin after resizing')
     near(result.atEnd, 0, 'header follows the end of the table')
     assert.ok(result.captionOverlap <= 1, 'the header releases before the bottom caption')
@@ -208,6 +241,10 @@ test('sticky header follows the page and its horizontally scrolling columns', { 
     near(result.reattached, 0, 'pin at the default navbar offset after reattaching')
     assert.equal(result.topCaption, true, 'a top caption precedes the sticky header')
     if (result.withoutScriptFrame !== undefined) near(result.withoutScriptFrame, 0, 'pin during scroll without a JavaScript frame')
+    assert.equal(result.mirrorHidden, true, 'the visual header is hidden from assistive technology')
+    assert.equal(result.mirrorTabIndex, -1, 'the visual scroll area cannot become an extra tab stop')
+    assert.equal(result.narrowingKeepsFocus, true, 'the real sorter stays focused when a mirror is added')
+    assert.equal(result.wideningKeepsFocus, true, 'the real sorter stays focused when a mirror is removed')
     assert.equal(result.fits, true, 'the fitting case has no horizontal overflow')
     near(result.fittingAfterAnimationStops, 0, 'pin a fitting table when browser animation stops')
     assert.ok(result.fittingCaptionOverlap <= 1, 'a fitting table releases before the bottom caption')

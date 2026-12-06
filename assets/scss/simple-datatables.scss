@@ -160,6 +160,10 @@
         .datatable-ellipsis { display: none; }
     }
 }
+.datatable-sticky-mirror {
+    display: none;
+}
+
 @media screen {
     .datatable-sticky-header > table > thead {
         position: relative;
@@ -175,8 +179,44 @@
     }
 
     .datatable-sticky-header-timeline > table > thead,
-    .datatable-sticky-header-native > table > thead {
+    .datatable-sticky-header-native > table > thead,
+    .datatable-sticky-header-mirrored > table > thead {
         transform: none;
+    }
+
+    .datatable-sticky-frame {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .datatable-sticky-frame > * {
+        grid-area: 1 / 1;
+        min-width: 0;
+    }
+
+    .datatable-sticky-mirror {
+        display: block;
+        position: sticky;
+        top: var(--datatable-sticky-offset, var(--navbar-offset, 0px));
+        z-index: 1;
+        align-self: start;
+        overflow: auto hidden;
+        scrollbar-width: none;
+        background-color: var(--bs-body-bg, Canvas);
+    }
+
+    .datatable-sticky-mirror > table {
+        table-layout: fixed;
+        margin-bottom: 0;
+    }
+
+    .datatable-sticky-mirror-focused {
+        outline: auto;
+        outline-offset: -2px;
+    }
+
+    .datatable-sticky-header-mirrored > table > thead :focus-visible {
+        scroll-margin-top: var(--datatable-sticky-offset, var(--navbar-offset, 0px));
     }
 
     .datatable-sticky-header-timeline > table > thead > tr > *,
